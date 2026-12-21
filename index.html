@@ -2879,7 +2879,7 @@ function guardDuty(B, dt){
   const def = B.own.attacker ? B.foe : B.own;
   let k = 0;
   for (const u of living(def)) {
-    if (u.ward && !u.bot) {                                  // телохранитель: ward в беде — вся свита бросается на обидчика
+    if (u.guard && u.ward && !u.bot) {                       // телохранитель: ward в беде — вся свита бросается на обидчика
       const w = u.ward, threat = w.alive ? (w.foe?.alive ? w.foe : B.hero && !G.dead && Math.hypot(G.player.x - w.x, G.player.z - w.z) < PROTECT[w.role].sees ? { x:G.player.x, z:G.player.z, y:G.player.y, alive:true, hero:true } : null) : null;
       if (threat && !threat.hero) u.help = threat; else if (u.help && !u.help.alive) u.help = null;
       if (!w.alive) u.post = u.rally = { x:u.x, z:u.z, y:0 };
