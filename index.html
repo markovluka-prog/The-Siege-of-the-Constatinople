@@ -2952,11 +2952,22 @@ function promotion(B){
     const h = G.horse; Object.assign(h, { x:p.x, z:p.z, yaw:p.yaw + Math.PI, dead:false, hp:CFG.horse.hp }); p.mounted = true;
   }
   say(`Повышение! Вы — ${LOOK[rank].title.toLowerCase()}`, '#e0c14a'); G.msgTime = 4;
+  summonRetinue(B);
   if (rank === 'gen' && (p.fly || B.calling)) {             // полководцу в седле дракона не место
     if (B.calling) { B.calling = false; army.units.get('drag').hero = false; }
     if (p.fly) p.landing = true;
     say('Повышение! Вы — полководец. Дракон садится', '#e0c14a');
   }
+}
+// новое звание — новая свита: ближайшие свободные бойцы со всего поля придаются вам и бегут к вам
+const freeFor = (u, p) => !u.hero && !u.aboard && !u.deck && !u.guard && !u.escort && u.rank !== 'drag' && !u.march && !u.sea && Math.abs(u.y - p.y) < 1.5;
+function summonRetinue(B){
+  const p = G.player, size = RETINUE[CAREER[Math.min(B.level, CAREER.length - 1)]] || 0, all = living(B.own);
+  for (const u of all) u.assigned = false;
+  if (!size || p.fly) return;
+  const picked = all.filter(u => freeFor(u, p)).sort((a,b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, size);
+  for (const u of picked) { u.assigned = true; u.brave = 12; u.help = null; u.fleeing = false; }
+  if (picked.length) { say(`К вам придано воинов: ${picked.length} — они бегут к вам`, '#e0c14a'); cry(picked[0], 'help'); fx('horn'); }
 }
 // ближние свои идут за командиром
 function retinue(B){
@@ -2964,8 +2975,8 @@ function retinue(B){
   const all = living(B.own).filter(u => !u.hero);
   for (const u of all) u.follow = null;
   if (!size || p.fly) return;
-  all.filter(u => !u.aboard && !u.deck && !u.guard && u.rank !== 'drag' && !u.march && Math.abs(u.y - p.y) < 1.5 && Math.hypot(u.x - p.x, u.z - p.z) < 35)
-    .sort((a,b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, size)
+  all.filter(u => !u.escort && !u.aboard && !u.deck && !u.guard && u.rank !== 'drag' && !u.march && Math.abs(u.y - p.y) < 1.5 && (u.assigned || Math.hypot(u.x - p.x, u.z - p.z) < 35))
+    .sort((a,b) => (b.assigned ? 1 : 0) - (a.assigned ? 1 : 0) || Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, size)
     .forEach((u, i) => u.follow = { side:((i % 4) - 1.5)*1.4, back:2 + Math.floor(i/4)*1.4 });
 }
 // ── посадка на дракона (E) ──
