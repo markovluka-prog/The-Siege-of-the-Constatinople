@@ -2144,6 +2144,7 @@ class GameArmy extends Army {
   _move(u, dt){
     if (u.bot || u.hero) return;
     const x = u.x, z = u.z, low = u.y < .3; u.onPath = false;
+    u.wet = low && !u.aboard && !u.deck && u.rank !== 'drag' && isWater(x, z);      // в воде плывёт: медленнее и без боя
     if (!this._skirmish(u, dt)) this._go(u, dt);
     const dx = u.x - x, dz = u.z - z;
     if (!low || u.y > .3 || u.onPath || u.aboard || u.deck || u.rank === 'drag' || !dx && !dz || !solidAt(u.x, 0, u.z) || solidAt(x, 0, z)) { if (dx || dz) u.jam = Math.max(0, (u.jam || 0) - dt*.5); return; }
@@ -2240,7 +2241,7 @@ class GameArmy extends Army {
 function march(army, u, to, dt, most){
   const dx = to.x - u.x, dz = to.z - u.z, d = Math.hypot(dx, dz);
   if (d < .15 || most <= 0) return;
-  const k = Math.min(most, army.maxSpeed(u)*.65*(u.brave > 0 ? 1.6 : 1)*dt)/d;
+  const k = Math.min(most, army.maxSpeed(u)*.65*(u.brave > 0 ? 1.6 : 1)*(u.wet ? CFG.swim.speed : 1)*dt)/d;
   u.x += dx*k; u.z += dz*k; u.speed = k*d/dt; u.facing = Math.atan2(dx, dz);
 }
 // штурм: по точкам пути вперёд (или назад, если бегут); на лестнице — по одному и медленно
@@ -2417,12 +2418,13 @@ const jointed = (base, x, y, z, rx=0, rz=0) => jointM.copy(base).multiply(turnM.
 function drawSoldier(i, A, u){
   if (u.rank === 'drag' || u.bot || u.hero || (!u.alive && (u.silent || u.fallen > 8))) return;
   const T = soldierType(u, A), horse = u.mount === 'horse', lying = u.alive ? Math.min(1, (u.down || 0)*2.2) : Math.min(1, u.fallen*3);
-  const moving = u.alive && u.speed > .5, beat = A.army.time*(horse ? 9 : 7) + i, swing = moving ? Math.sin(beat)*.6 : 0;
+  const wet = u.alive && u.wet && !lying, moving = u.alive && u.speed > .5, beat = A.army.time*(horse ? 9 : 7) + i, swing = moving ? Math.sin(beat)*(wet ? 1.1 : .6) : 0;
   const still = u.alive && !moving && !lying, now = A.army.time + i*1.7;
   const ready = still && u.foe?.alive && Math.hypot(u.foe.x - u.x, u.foe.z - u.z) < 9;      // враг рядом — клинок на изготовку
   const breath = still ? Math.sin(now*2.2)*.015 : 0, gaze = still ? Math.sin(now*.55)*(ready ? .08 : .34) : 0;
   const guard = ready ? -.4 + Math.sin(now*3.5)*.28 : still ? Math.sin(now*1.5)*.16 : 0;
-  pose.position.set(u.x, (u.sea ? Math.max(0, terrain(u.x, u.z)) : terrain(u.x, u.z)) + u.y + (moving ? Math.abs(Math.cos(beat))*(horse ? .12 : .05) : breath), u.z);
+  const ground = u.sea ? Math.max(0, terrain(u.x, u.z)) : terrain(u.x, u.z);
+  pose.position.set(u.x, wet ? Math.max(ground + .08, -.15) - (horse ? 1.0 : 1.15) + Math.sin(A.army.time*2.4 + i)*.05 : ground + u.y + (moving ? Math.abs(Math.cos(beat))*(horse ? .12 : .05) : breath), u.z);   // в воде — по плечи, не по глади
   pose.rotation.set(i % 3 === 0 ? -lying*Math.PI/2 : 0, u.facing + gaze, i % 3 === 0 ? 0 : lying*(i % 3 === 1 ? 1 : -1)*Math.PI/2, 'YXZ'); pose.scale.setScalar(lookOf(u).scale); pose.updateMatrix();
   const strike = u.swing > 0 ? Math.sin(Math.PI*(1 - u.swing/.3)) : 0;
   const rider = poseIn.copy(pose.matrix).multiply(turnM.makeRotationFromEuler(new THREE.Euler(u.fleeing ? .25 : strike*.3 + (still ? Math.sin(now*.9)*.03 : 0), 0, 0)).setPosition(horse || !ready ? 0 : Math.sin(now*1.3)*.28, horse ? CFG.horse.eye : 0, horse ? 0 : strike*.5 - (u.parry > 0 ? .22 : 0) + (ready ? Math.sin(now*2.3)*.14 : 0)));
@@ -2814,6 +2816,12 @@ function startBattle(){
   say(siege ? 'Вы — рядовой крестоносец. Штурм стен с суши, бой флотов на море' : `Вы — рядовой защитник. Место: ${SPAWNS[OPT.spawn].name.toLowerCase()}. Враг идёт с суши, его флот — с моря`, '#e0c14a'); G.msgTime = 5; fx('horn');
 }
 // городская стража: король во дворце, епископ в Софии и патрули на улицах. В полевое войско не входят
+// уровни охраны по рангу охраняемого: чем главнее человек, тем больше и опытнее стража (tier — мастерство: бьёт и держит удар лучше)
+const PROTECT = {
+  king:   { tier:3, xp:220, ring:[[-1.6,.8,'sword'], [1.6,.8,'sword'], [-3,1.5,'sword'], [3,1.5,'sword'], [-1.4,3.2,'pike'], [1.4,3.2,'pike'], [-3,4,'pike'], [3,4,'pike'], [-2,-1.8,'sword'], [2,-1.8,'sword'], [0,-2.6,'bow'], [-4.2,-.5,'bow'], [4.2,-.5,'bow'], [0,6,'pike']], sees:34, self:.35 },
+  bishop: { tier:2, xp:120, ring:[[-1.8,.6,'sword'], [1.8,.6,'sword'], [-3,2.4,'pike'], [3,2.4,'pike'], [-1.6,-2,'sword'], [1.6,-2,'sword'], [0,-3,'bow']], sees:26, self:.5 },
+  patrol: { tier:1, xp:60,  sees:18 },
+};
 const PATROLS = [[-108,8], [-100,-45], [-92,48], [-60,-30], [-45,35], [-10,-35], [20,45], [55,12], [-125,40], [-75,5], [-15,25], [5,62], [28,70]];
 function cityGuard(B, def){
   const place = name => places.find(p => p[0] === name);
@@ -2827,14 +2835,16 @@ function cityGuard(B, def){
   const [, bx, bz] = place('Алтарь');
   const west = -Math.PI/2;
   const court = (cx, cz, facing, role) => {
-    const fx_ = Math.sin(facing), fz_ = Math.cos(facing);
-    add(cx, cz, 'sword', facing, role);
-    for (const [side, ahead] of [[-2.2,.5], [2.2,.5], [-3, 3], [3, 3], [-1.6, 5], [1.6, 5]]) add(cx + fz_*side + fx_*ahead, cz - fx_*side + fz_*ahead, ahead > 2 ? 'pike' : 'sword', facing, 'guard');
+    const fx_ = Math.sin(facing), fz_ = Math.cos(facing), P = PROTECT[role];
+    const ward = add(cx, cz, 'sword', facing, role);
+    Object.assign(ward, { tier:P.tier, xp:P.xp });
+    for (const [side, ahead, weapon] of P.ring) Object.assign(add(cx + fz_*side + fx_*ahead, cz - fx_*side + fz_*ahead, weapon, facing, 'guard'), { tier:P.tier, xp:P.xp, ward });
   };
   court(SMALL.x + SMALL.turn*4.5, SMALL.z + SMALL.turn*8.2, 0, 'king');
   court(bx - 7, bz, west, 'bishop');
   for (const [x,z] of PATROLS) for (let k = 0; k < 3; k++) {
     const u = add(x + k*1.3 - 1.3, z + (k % 2)*1.2, k === 2 ? 'bow' : 'sword', 0, 'patrol');
+    Object.assign(u, { tier:PROTECT.patrol.tier, xp:PROTECT.patrol.xp });
     u.beat = [[0,0], [7,0], [7,6], [0,6]].map(([a,b]) => { const q = { x:u.x + a, z:u.z + b, y:0 }; unstick(q, 0); return q; });
     u.beat = u.beat.map(q => clearWay(u, q) ? q : u.beat[0]);
   }
@@ -2844,6 +2854,11 @@ function guardDuty(B, dt){
   const def = B.own.attacker ? B.foe : B.own;
   let k = 0;
   for (const u of living(def)) {
+    if (u.ward && !u.bot) {                                  // телохранитель: ward в беде — вся свита бросается на обидчика
+      const w = u.ward, threat = w.alive ? (w.foe?.alive ? w.foe : B.hero && !G.dead && Math.hypot(G.player.x - w.x, G.player.z - w.z) < PROTECT[w.role].sees ? { x:G.player.x, z:G.player.z, y:G.player.y, alive:true, hero:true } : null) : null;
+      if (threat && !threat.hero) u.help = threat; else if (u.help && !u.help.alive) u.help = null;
+      if (!w.alive) u.post = u.rally = { x:u.x, z:u.z, y:0 };
+    }
     if (u.role !== 'patrol' || u.bot) continue;
     k++;
     if (B.goals) {
@@ -3151,6 +3166,8 @@ function hitChance(B, A, u, f){
   let c = f.attacker ? .12 : .18;
   if (f.fleeing) c = .5; else if (f.route && f.y > .3 && f.y < 8) c = .28; else if (f.weapon === 'sword' && f.rank !== 'gen') c *= .75;
   if (f.rank === 'gen') c *= .2; else if (f.rank !== 'pvt') c *= .5;
+  if (f.role === 'king' || f.role === 'bishop') c *= PROTECT[f.role].self;       // охраняемого берут труднее
+  c *= 1 - .12*(f.tier || 0); c *= 1 + .08*(u.tier || 0);                      // мастерство стражи
   if (f.deck) return .22;
   if (u.weapon === 'pike' && f.weapon === 'sword') c *= 1.3;                  // длинное древко достаёт первым
   else if (f.weapon === 'pike' && u.weapon === 'sword') c *= .8;
@@ -3177,7 +3194,7 @@ function melee(B, dt){
       u.swing = Math.max(0, (u.swing || 0) - dt); u.parry = Math.max(0, (u.parry || 0) - dt); u.down = Math.max(0, (u.down || 0) - dt); u.open = Math.max(0, (u.open || 0) - dt); u.cool = (u.cool ?? Math.random()*1.5) - dt;
       if (u.wind > 0 && (u.wind -= dt) <= 0 && !u.bot && hero && Math.hypot(u.x - p.x, u.z - p.z) < 2.6 && Math.abs(u.y - p.y) < 1.3)
         hurtPlayer({ damage:14, side:u.from, x:u.x, z:u.z });
-      if (u.hero || u.bot || u.down > 0) continue;
+      if (u.hero || u.bot || u.down > 0 || u.wet) continue;                       // плывущий не бьётся
       const bow = u.weapon === 'bow', drag = u.rank === 'drag';
       if (look) {
         const list = bow || drag ? enemies.filter(o => !drag || o.rank !== 'drag') : enemies.filter(o => o.rank !== 'drag');
