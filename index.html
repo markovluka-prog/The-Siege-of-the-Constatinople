@@ -2205,7 +2205,7 @@ class GameArmy extends Army {
       if (f) u.facing = Math.atan2(f.x - u.x, f.z - u.z);
       return;
     }
-    if (u.guard) u.fleeing = false;                          // стража не бежит
+    if (u.guard || u.escort) u.fleeing = false;                          // стража не бежит
     if (u.deck) return deckFight(this, u, dt);
     if (hunt(this, u, dt)) return;
     if (u.help?.alive) { const d = Math.hypot(u.help.x - u.x, u.help.z - u.z); march(this, u, u.help, dt, d - 1.3); u.facing = Math.atan2(u.help.x - u.x, u.help.z - u.z); return; }
@@ -2778,6 +2778,17 @@ function deploy(army, attacker, G_){
     by('cap').forEach((u, n) => post(u, n ? side(-6, 0) : onInner(3, 4), n ? side(-14, 0) : undefined));
     post(gen, P(inner(2).at(33.5, 1.5), WALL.inner));                                  // полководец на стене у ворот: отсюда виден штурм
   }
+  // свита командиров: полководца берегут четверо лучших, каждого сотника — двое бывалых. Идут тем же путём или стоят рядом на посту
+  for (const boss of [gen, ...by('cap')]) {
+    const E = ESCORT[boss.rank], kin = army.units.get(boss.rank === 'cap' ? 'dec' + boss.id.slice(3) + '_0' : 'dec0_0') ?? boss;
+    E.ring.forEach(([s_, a_, weapon], k) => {
+      const e = army.add(new Unit({ rank:'pvt', weapon, id:`esc_${boss.id}_${k}` }), kin);
+      put(e, { x:boss.x - s_*G_.nz + (attacker ? a_ : 0)*G_.nx, z:boss.z + s_*G_.nx + (attacker ? a_ : 0)*G_.nz, y:boss.y });
+      Object.assign(e, { escort:true, ward:boss, tier:E.tier, xp:E.xp, facing:boss.facing });
+      if (attacker) Object.assign(e, { route:boss.route, at:0, stop:boss.stop });
+      else { e.post = { x:e.x, z:e.z, y:e.y }; e.rally = e.post; }
+    });
+  }
   put(drag, attacker ? side(70, 14, 22) : side(-8, -14, 22)); drag.post = attacker ? side(30, 0) : side(8, 0);
 }
 function makeSide(name, attacker, ground){
@@ -2822,6 +2833,11 @@ const PROTECT = {
   bishop: { tier:2, xp:120, ring:[[-1.8,.6,'sword'], [1.8,.6,'sword'], [-3,2.4,'pike'], [3,2.4,'pike'], [-1.6,-2,'sword'], [1.6,-2,'sword'], [0,-3,'bow']], sees:26, self:.5 },
   patrol: { tier:1, xp:60,  sees:18 },
 };
+// свита полевых командиров: [сбоку, позади, оружие]
+const ESCORT = {
+  gen: { tier:3, xp:220, ring:[[-1.5,1,'sword'], [1.5,1,'sword'], [-3,1.5,'pike'], [3,1.5,'pike']] },
+  cap: { tier:2, xp:120, ring:[[-1.5,1,'sword'], [1.5,1,'sword']] },
+};
 const PATROLS = [[-108,8], [-100,-45], [-92,48], [-60,-30], [-45,35], [-10,-35], [20,45], [55,12], [-125,40], [-75,5], [-15,25], [5,62], [28,70]];
 function cityGuard(B, def){
   const place = name => places.find(p => p[0] === name);
@@ -2850,7 +2866,16 @@ function cityGuard(B, def){
   }
 }
 // патруль обходит свой квартал; когда поле проиграно, стягивается к Софии и дворцу
+function escortDuty(B){
+  for (const A of [B.own, B.foe]) for (const u of living(A)) {
+    if (!u.escort || u.bot) continue;
+    const w = u.ward;
+    if (w.alive && w.foe?.alive) u.help = w.foe; else if (u.help && !u.help.alive) u.help = null;
+    if (!w.alive) u.escort = false;                        // подопечный пал — дальше как обычный боец
+  }
+}
 function guardDuty(B, dt){
+  escortDuty(B);
   const def = B.own.attacker ? B.foe : B.own;
   let k = 0;
   for (const u of living(def)) {
@@ -2870,9 +2895,9 @@ function guardDuty(B, dt){
   }
 }
 // рядовой мечник, в чьё тело встаёт игрок: сперва тот, что ближе к бою
-const recruit = A => [...A.army.units.values()].filter(u => !u.guard).find(u => u.alive && !u.hero && !u.bot && !u.aboard && u.rank === 'pvt' && u.weapon === 'sword' && (A.attacker || u.post.y === 0))   // защитник — из запаса во дворе
-  ?? [...A.army.units.values()].find(u => !u.guard && u.alive && !u.hero && !u.bot && !u.aboard && u.rank === 'pvt' && u.weapon === 'sword')
-  ?? [...A.army.units.values()].find(u => !u.guard && u.alive && !u.hero && !u.bot && !u.aboard && u.rank === 'pvt') ?? A.army.leader;
+const recruit = A => [...A.army.units.values()].filter(u => !u.guard && !u.escort).find(u => u.alive && !u.hero && !u.bot && !u.aboard && u.rank === 'pvt' && u.weapon === 'sword' && (A.attacker || u.post.y === 0))   // защитник — из запаса во дворе
+  ?? [...A.army.units.values()].find(u => !u.guard && !u.escort && u.alive && !u.hero && !u.bot && !u.aboard && u.rank === 'pvt' && u.weapon === 'sword')
+  ?? [...A.army.units.values()].find(u => !u.guard && !u.escort && u.alive && !u.hero && !u.bot && !u.aboard && u.rank === 'pvt') ?? A.army.leader;
 // переносит рекрута туда, где игрок выбрал появиться (только в защите)
 function spawnPoint(B, u){
   if (assault()) return u;
