@@ -475,8 +475,10 @@ function sky(T){
     colors.push(c.r, c.g, c.b);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  mapGroup.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors:true, side:THREE.BackSide, fog:false, toneMapped:false })));
+  mapGroup.add(skyMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors:true, side:THREE.BackSide, fog:false, toneMapped:false })));
+  skyMesh.userData.T = T;
 }
+let skyMesh = null;
 // земля: гладкая, с плавными переходами; внутри арены ровная, за стенами — холмы
 // крона и горы: конус с рваными краями
 function jagged(radius, height, around, up, rough){
@@ -2811,6 +2813,27 @@ function makeSide(name, attacker, ground){
   const color = TEAM[name];
   return { army, name, color, attacker, dragon:makeDragon(color) };
 }
+// погода и время суток: свет, небо и туман меняются на бой; фон карты — из её темы
+const WEATHER = {
+  day:   { name:'день',     tint:null },
+  dusk:  { name:'закат',    horizon:0xe58a4a, zenith:0x4a3a6e, sun:[0xffa060, 1.5], hemi:[0xe0a070, 0x4a3a30, 1.5], fog:[20, 80] },
+  fog:   { name:'туман',    horizon:0xb9bfc4, zenith:0x8a949c, sun:[0xdfe5ea, .9], hemi:[0xc4ccd2, 0x6a6e70, 1.7], fog:[6, 42] },
+  night: { name:'ночь',     horizon:0x141c33, zenith:0x04060f, sun:[0x8ea8ff, .55], hemi:[0x4a5a8a, 0x1a1a24, .75], fog:[14, 70] },
+};
+function setWeather(kind){
+  const T = skyMesh?.userData.T; if (!T) return;
+  const W = WEATHER[kind] || WEATHER.day, horizon = W.horizon ?? T.horizon, zenith = W.zenith ?? T.zenith;
+  const pos = skyMesh.geometry.attributes.position, col = skyMesh.geometry.attributes.color, c = new THREE.Color(), top = new THREE.Color(zenith);
+  for (let i = 0; i < pos.count; i++) { c.set(horizon).lerp(top, Math.pow(Math.max(0, pos.getY(i)/150), .6)); col.setXYZ(i, c.r, c.g, c.b); }
+  col.needsUpdate = true;
+  scene.fog = new THREE.Fog(horizon, ...(W.fog || T.fog || [24, 95]));
+  const sunC = W.sun || T.sun, hemiC = W.hemi || [T.hemi[0], T.hemi[1], T.hemi[2]*.72];
+  sun.color.set(sunC[0]); sun.intensity = sunC[1];
+  hemi.color.set(hemiC[0]); hemi.groundColor.set(hemiC[1]); hemi.intensity = hemiC[2];
+  scene.environmentIntensity = kind === 'night' ? .12 : .35;
+  G.weather = kind;
+}
+const pickWeather = () => OPT.weather !== 'random' && WEATHER[OPT.weather] ? OPT.weather : ['day', 'day', 'day', 'dusk', 'fog', 'night'][Math.floor(Math.random()*6)];
 function startBattle(){
   const siege = assault(), ground = siegeGround();
   const own = makeSide(siege ? 'crusader' : 'byz', siege, ground);
@@ -2826,6 +2849,7 @@ function startBattle(){
     if (fallen?.role === 'king' || fallen?.role === 'bishop') { say(fallen.role === 'king' ? 'Король убит!' : 'Епископ убит!', '#ff8a30'); G.msgTime = 4; fx('horn'); }
     if (e.type === 'unitDied' && e.rank === 'cap' && nearby_(side.army.units.get(e.id))) say(side === foe ? 'Вражеский сотник убит' : 'Наш сотник убит', side === foe ? '#8dffea' : '#ff8a5c');
   });
+  setWeather(pickWeather());
   navalAssault(B);
   showCamp();
   for (const side of [own, foe]) for (const u of side.army.units.values()) {
@@ -5241,7 +5265,7 @@ const nearby_ = (at, r=45) => !!at && !!G?.player && Math.hypot(at.x - G.player.
 function say(text, color='#fff'){ G.msg = text; G.msgColor = color; G.msgTime = 1.2; }
 
 // ───── «Сок»: звук, замедление, тряска, искры ─────
-const OPT = { best:{}, sound:true, shake:1, slow:true, map:'city1453', sword:'long', ranged:'bow', shield:true, side:'defense', spawn:'yard' };
+const OPT = { best:{}, weather:'random', sound:true, shake:1, slow:true, map:'city1453', sword:'long', ranged:'bow', shield:true, side:'defense', spawn:'yard' };
 try { Object.assign(OPT, JSON.parse(localStorage.getItem('siege-of-constatinople') || '{}')); } catch {}
 if (!MAPS[OPT.map]) OPT.map = 'city1453';
 if (OPT.side !== 'siege') OPT.side = 'defense';
@@ -7245,6 +7269,7 @@ function render(){
     const toggle = (id, text, change) => button(body, id, text, () => { change(); saveOptions(); render(); });
     toggle('optSound', 'Звук: ' + (OPT.sound ? 'вкл' : 'выкл'), () => OPT.sound = !OPT.sound);
     toggle('optShake', 'Тряска: ' + SHAKE_NAMES[OPT.shake], () => OPT.shake = OPT.shake === 0 ? 1 : OPT.shake === 1 ? 2.5 : 0);
+    toggle('optWeather', 'Погода: ' + (OPT.weather === 'random' ? 'случайная' : WEATHER[OPT.weather].name), () => { const o = ['random', 'day', 'dusk', 'fog', 'night']; OPT.weather = o[(o.indexOf(OPT.weather) + 1) % o.length]; });
     toggle('optSlow', 'Замедление: ' + (OPT.slow ? 'вкл' : 'выкл'), () => OPT.slow = !OPT.slow);
     body.insertAdjacentHTML('beforeend', controlsTable);
     return button(foot, 'back', '← Назад', () => { screen = returnTo; render(); }, 'link');
