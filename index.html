@@ -449,6 +449,14 @@ const decks = [], moats = [];
 const CELLS = { size:4, map:new Map(), n:-1, first:null, last:null, movers:[] };
 const inRect = (x, z, [ox,oz,w,d,a]) => { const [u,v] = localTo(ox, oz, a, x, z); return Math.abs(u) <= w/2 && Math.abs(v) <= d/2; };
 const isWater = (x, z) => !!hills && !decks.some(r => inRect(x, z, r)) && (seen(x, z) < -.15 || moats.some(r => inRect(x, z, r)));
+// вода для расчёта войск: по сетке 1,5 м, чтобы не перебирать все куски рва для каждого бойца в каждом кадре
+const wetCache = new Map();
+const wetAt = (x, z) => {
+  const k = Math.round(x/1.5)*4096 + Math.round(z/1.5);
+  let v = wetCache.get(k);
+  if (v === undefined) { v = isWater(Math.round(x/1.5)*1.5, Math.round(z/1.5)*1.5); wetCache.set(k, v); }
+  return v;
+};
 // на карте со своей точкой старта расстановка бойцов поворачивается лицом на запад и переносится туда
 const assault = () => OPT.side === 'siege';
 // осаждающий начинает перед рвом у ворот Святого Романа
@@ -2148,7 +2156,7 @@ class GameArmy extends Army {
   _move(u, dt){
     if (u.bot || u.hero) return;
     const x = u.x, z = u.z, low = u.y < .3; u.onPath = false;
-    u.wet = low && !u.aboard && !u.deck && u.rank !== 'drag' && isWater(x, z);      // в воде плывёт: медленнее и без боя
+    u.wet = low && !u.aboard && !u.deck && u.rank !== 'drag' && wetAt(x, z);      // в воде плывёт: медленнее и без боя
     if (!this._skirmish(u, dt)) this._go(u, dt);
     const dx = u.x - x, dz = u.z - z;
     if (!low || u.y > .3 || u.onPath || u.aboard || u.deck || u.rank === 'drag' || !dx && !dz || !solidAt(u.x, 0, u.z) || solidAt(x, 0, z)) { if (dx || dz) u.jam = Math.max(0, (u.jam || 0) - dt*.5); return; }
@@ -4639,7 +4647,7 @@ function buildMap(id){
   mapGroup = new THREE.Group(); scene.add(mapGroup);
   world = new THREE.Group(); mapGroup.add(world);
   obstacles.length = 0; flames.length = 0; seed = 7; nav = null;
-  engines.length = 0; doors.length = 0; places.length = 0; decks.length = 0; moats.length = 0; towers.length = 0; voxels.clear(); ships.length = 0; folk.length = 0; folkKit.clear(); gates.length = 0; ram = null; campShown = null; seaTexture = null; H = T.half || CFG.arena.half;
+  wetCache.clear(); engines.length = 0; doors.length = 0; places.length = 0; decks.length = 0; moats.length = 0; towers.length = 0; voxels.clear(); ships.length = 0; folk.length = 0; folkKit.clear(); gates.length = 0; ram = null; campShown = null; seaTexture = null; H = T.half || CFG.arena.half;
   scene.fog = new THREE.Fog(T.horizon, ...(T.fog || [24, 95]));
   hills = null; NAV.cell = T.cell || .6; onFoot = !!T.foot;
   camera.far = T.far || 220; camera.near = T.far ? .08 : .05; camera.updateProjectionMatrix();
