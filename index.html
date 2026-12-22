@@ -3286,6 +3286,7 @@ function melee(B, dt){
       if (me && p.mounted && to.y - p.y < 1.45 && !G.horse.dead) { hurtHorse(Math.round(s.dmg*.8)); }
       else if (me) hurtPlayer({ damage:s.dmg, side:'top', x:s.a.x, z:s.a.z });
       else if (u && s.dmg === 7 && coversFrom(u, to.x - from.x, to.z - from.z)) { u.parry = .35; if (nearby_(u, 30)) fx('block', u); }      // прикрылся от стрелы
+      else if (u && s.dmg === 7 && absorbs(u)) { /* ранен, но стоит */ }
       else if (u) { if (Math.random() < s.chance) slay(s.side, u); if (u.alive) u.parry = .35; burst({ x:u.x, y:u.y + 1.2, z:u.z }, 0xa01818, 4); }
       if (me || u) { if (s.stone) burst({ x:to.x, y:to.y, z:to.z }, 0x9b958a, 12); loose.remove(s.m); B.shots.splice(i, 1); continue; }
     }
@@ -3293,7 +3294,7 @@ function melee(B, dt){
     const t = s.target;
     if (t.hero) { if (Math.hypot(p.x - s.b.x, p.z - s.b.z) < .9 && Math.random() < s.chance*3) hurtPlayer({ damage:s.dmg, side:'top', x:s.a.x, z:s.a.z }); }
     else if (s.stone && (s.dmg === 26 || s.lob)) blast(B, s.side, s.b.x, s.b.z, s.b.y - terrain(s.b.x, s.b.z) - 1.1, 2.6);
-    else if (t.alive && !t.hero && Math.hypot(t.x - s.b.x, t.z - s.b.z) < 1.6 && !(s.dmg === 7 && coversFrom(t, s.b.x - s.a.x, s.b.z - s.a.z)) && Math.random() < s.chance) {
+    else if (t.alive && !t.hero && Math.hypot(t.x - s.b.x, t.z - s.b.z) < 1.6 && !(s.dmg === 7 && (coversFrom(t, s.b.x - s.a.x, s.b.z - s.a.z) || absorbs(t))) && Math.random() < s.chance) {
       slay(s.side, t);
       if (t.alive) { t.parry = .35; burst({ x:t.x, y:t.y + 1.2, z:t.z }, 0xa01818, 5); }      // ранен: виден удар, но ещё стоит
     }
@@ -3624,6 +3625,17 @@ function coversFrom(u, dx, dz){
   if (dx*Math.sin(u.facing) + dz*Math.cos(u.facing) > 0) c *= .35;           // стрела летит в спину
   return Math.random() < Math.min(.92, c);
 }
+// сколько стрел держит воин: рядовой — одну, командиры и охраняемые — несколько (царя и полководца так просто не застрелить)
+const ARROW_HITS = { gen:8, cap:4, dec:2, king:6, bishop:4 };
+function absorbs(u){
+  const need = ARROW_HITS[u.role] ?? ARROW_HITS[u.rank] ?? (u.tier >= 2 ? 2 : 1);
+  if (need <= 1) return false;
+  u.struck = (u.struck || 0) + 1;
+  if (u.struck >= need) return false;
+  u.parry = .35; burst({ x:u.x, y:u.y + 1.2, z:u.z }, 0xa01818, 5);
+  if (nearby_(u, 40)) { fx('hit', { x:u.x, y:u.y + 1.2, z:u.z }); floatNumber(`${u.struck}/${need}`, '#ffb060', u, u.y + 2.4); }
+  return true;
+}
 // стрелы, ядра и камни игрока по вражеским воинам; from — где снаряд был кадром раньше
 function strikeArmy(x, z, y, reach, from){
   const B = G.battle;
@@ -3634,6 +3646,7 @@ function strikeArmy(x, z, y, reach, from){
     if (u.bot) continue;
     if (u.rank === 'drag' ? !dragonHit(B.foe, u, x, y, z, reach) : !bodyHit(u, a, b, pad)) continue;
     if (u.rank !== 'drag' && from && reach <= .5 && coversFrom(u, b.x - a.x, b.z - a.z)) { u.parry = .35; blocked_ = true; if (nearby_(u, 30)) fx('block', u); continue; }      // стрела в щит
+    if (u.rank !== 'drag' && from && reach <= .5 && absorbs(u)) { blocked_ = true; continue; }                                                // командир выдержал стрелу
     u.fallen = 0; B.foe.army.kill(u); fell++; burst({ x:u.x, y:u.y + 1.2, z:u.z }, 0xa01818, 8);
   }
   for (const f of folk) {
