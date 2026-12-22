@@ -100,6 +100,12 @@ const train = await page.evaluate(() => {
 });
 check('тренировка: только командир, сотники и свита рядом', train.alive >= 8 && train.alive <= 14 && train.gen && train.dist < 40, JSON.stringify(train));
 
+const guns = await page.evaluate(() => {
+  const g = window.game; g.startMode('waves'); const city = g.cityShape();
+  return g.engines.filter(m => m.side !== 'byzantine' && g.inside(city, m.x, m.z)).map(m => `${m.side} ${m.kind} ${m.x.toFixed(0)},${m.z.toFixed(0)}`);
+});
+check('внутри города нет чужих баллист, катапульт и пушек', guns.length === 0, guns.join('; '));
+
 check('ошибок в консоли страницы нет', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close(); srv.close();
 console.log(failed ? `\nпровалено: ${failed}` : '\nвсё в порядке');

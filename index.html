@@ -1054,8 +1054,8 @@ function siege(){
       put('catapult', s.at(t - 5, 62), s.at(t - 5, 0), 0, who).camp = who; put('ballista', s.at(t + 5, 58), s.at(t + 5, 0), 0, who).camp = who;
     }
   }
-  const [sx,sz] = MAPS.city1453.start;                                      // и два прямо у места старта
-  for (const [kind, dz] of [['ballista', -9], ['catapult', 9]]) put(kind, [sx - 9, sz + dz], [sx - 60, sz + dz], 0, 'ottoman').camp = 'ottoman';
+  const [sx,sz] = MAPS.city1453.start;                                      // и два у места старта, но за рвом: внутри города стоят только свои орудия
+  for (const [kind, dz] of [['ballista', -9], ['catapult', 9]]) put(kind, [sx - 99, sz + dz], [sx - 39, sz + dz], 0, 'ottoman').camp = 'ottoman';
   // выламываемые ворота во внешней стене и таран перед одними из них
   const outer = offsetLine(L, 22), far = offsetLine(L, 1);
   const out = i => { const v = [far[i][0] - L[i][0], far[i][1] - L[i][1]], l = Math.hypot(...v); return [v[0]/l, v[1]/l]; };
@@ -3411,7 +3411,7 @@ function melee(B, dt){
       loose.remove(s.m); B.shots.splice(i, 1); continue;
     }
     if (s.fire && !t.hero) burst({ x:s.b.x, y:s.b.y - terrain(s.b.x, s.b.z) + .3, z:s.b.z }, 0xff8a30, 10);
-    if (t.hero) { if (Math.hypot(p.x - s.b.x, p.z - s.b.z) < .9 && Math.random() < s.chance*3) hurtPlayer({ damage:s.dmg, side:'top', x:s.a.x, z:s.a.z }); }
+    if (t.hero) { if (!s.lob && Math.hypot(p.x - s.b.x, p.z - s.b.z) < .9 && Math.random() < s.chance*3) hurtPlayer({ damage:s.dmg, side:'top', x:s.a.x, z:s.a.z }); }
     else if (s.stone && (s.dmg === 26 || s.lob)) blast(B, s.side, s.b.x, s.b.z, s.b.y - terrain(s.b.x, s.b.z) - 1.1, 2.6);
     else if (t.alive && !t.hero && Math.hypot(t.x - s.b.x, t.z - s.b.z) < 1.6 && !(s.dmg === 7 && ((!s.fire && coversFrom(t, s.b.x - s.a.x, s.b.z - s.a.z)) || absorbs(t))) && Math.random() < s.chance) {
       slay(s.side, t);
@@ -7363,7 +7363,7 @@ renderer.setAnimationLoop(now => {
 });
 
 if (MAPS[OPT.map].start) { startMode(G.mode); [...G.enemies].forEach(removeEnemy); }     // пока открыто меню, манекен не нужен
-window.game = { trainCommander, credit, summonRetinue, bodyOf, bodyGap, bodyHit, bodies, strikeArmy, volley, blocked, boulders, blast, cityGuard, aimPoint, parries, ramStrike, damageGate, solidAt, unstickFolk, manFire, folk, foeFolk, shown, folkPlace, playerStrike, startWave, places, terrain, isWater, seen, decks, voxels, ships, gates, camps, get ram(){ return ram; }, engines, newFight, die, takeCommand, strikeArmy, ride, respawnPlayer, carrying, hitBot, killEnemy, disarmEnemy, disarmPlayer, hurtPlayer, takePerk, offerReward, PERKS, addScore, maxHp, daze, kickStrike, playerStrike, damageEnemy, groundAt, attack, loadoutSpeed, buildMap, MAPS, obstacles, kick, guardShown, jump, react, bark, pickTrait, toggleShield, OPT, SOUND, step, fx, startAudio, particles, CFG, get state(){ return G; }, reset, update, draw, wedge, startMode, startWave, spawn, removeEnemy, threats,
+window.game = { inside, cityShape, trainCommander, credit, summonRetinue, bodyOf, bodyGap, bodyHit, bodies, strikeArmy, volley, blocked, boulders, blast, cityGuard, aimPoint, parries, ramStrike, damageGate, solidAt, unstickFolk, manFire, folk, foeFolk, shown, folkPlace, playerStrike, startWave, places, terrain, isWater, seen, decks, voxels, ships, gates, camps, get ram(){ return ram; }, engines, newFight, die, takeCommand, strikeArmy, ride, respawnPlayer, carrying, hitBot, killEnemy, disarmEnemy, disarmPlayer, hurtPlayer, takePerk, offerReward, PERKS, addScore, maxHp, daze, kickStrike, playerStrike, damageEnemy, groundAt, attack, loadoutSpeed, buildMap, MAPS, obstacles, kick, guardShown, jump, react, bark, pickTrait, toggleShield, OPT, SOUND, step, fx, startAudio, particles, CFG, get state(){ return G; }, reset, update, draw, wedge, startMode, startWave, spawn, removeEnemy, threats,
   mouseMove, dirDown, dirUp, setSword, setRanged, swapMode, fireDown, fireUp };
 </script>
 </body>
