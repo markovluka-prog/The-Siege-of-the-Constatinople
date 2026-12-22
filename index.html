@@ -3272,7 +3272,18 @@ function melee(B, dt){
           if (!f.hero && Math.random() < .12) slay(E, f); else if (!f.hero) { f.parry = .4; f.facing = Math.atan2(u.x - f.x, u.z - f.z); }
           continue;
         }
-        if (d > 3 || !level) { u.cool = 4 + Math.random()*2; volley(B, u, f, E, f, (f.y > 6 ? .13 : .18)*(f.rank === 'gen' || f.rank === 'drag' ? .2 : 1)); }
+        if (d > 3 || !level) {
+          const crowd = d > 14 && level && enemies.filter(o => Math.hypot(o.x - f.x, o.z - f.z) < 3 && o.rank !== 'drag').length >= 3;   // враг сбился в кучу — бьют навесом по площади
+          u.cool = (crowd ? 6 : 4) + Math.random()*2;
+          if (crowd) for (let k = 0; k < 3; k++) {
+            const a = Math.random()*Math.PI*2, r = 1 + Math.random()*1.6, at = { x:f.x + Math.cos(a)*r, z:f.z + Math.sin(a)*r, y:f.y, speed:0 };
+            volley(B, u, at, E, f, 0, false, 9 + Math.random()*4); B.shots.at(-1).rain = true; B.shots.at(-1).dmg = 7;
+          }
+          else {
+            volley(B, u, f, E, f, (f.y > 6 ? .13 : .18)*(f.rank === 'gen' || f.rank === 'drag' ? .2 : 1));
+            if (A.attacker && Math.random() < .18) { const sh = B.shots.at(-1); sh.fire = true; sh.m.material = (volley.fireMat ||= new THREE.MeshBasicMaterial({ color:0xff7a20 })); }   // зажигательная
+          }
+        }
         continue;
       }
       if (!level || d > (u.weapon === 'pike' ? 3.4 : u.mount === 'horse' ? 2.4 : 1.9)) continue;
@@ -3287,7 +3298,7 @@ function melee(B, dt){
     const s = B.shots[i]; s.t += dt;
     const k = Math.min(1, s.t/s.time);
     prev.copy(s.m.position); s.m.position.lerpVectors(s.a, s.b, k); s.m.position.y += Math.sin(Math.PI*k)*s.time*s.arc;
-    if (k < 1 && s.t > .08 && !s.lob && s.dmg !== 26) {
+    if (k < 1 && s.t > .08 && !s.lob && !s.rain && s.dmg !== 26) {
       const from = { x:prev.x, z:prev.z, y:prev.y - terrain(prev.x, prev.z) }, to = { x:s.m.position.x, z:s.m.position.z, y:s.m.position.y - terrain(s.m.position.x, s.m.position.z) };
       const me = s.side === B.own && !p.fly && !G.dead && B.hero && bodyHit({ x:p.x, y:p.y, z:p.z, down:0, facing:p.yaw + Math.PI, mount:p.mounted ? 'horse' : 'foot' }, from, to, .08);
       const u = !me && living(s.side).find(u => !u.hero && !u.bot && u.rank !== 'drag' && Math.abs(u.x - to.x) < 4 && Math.abs(u.z - to.z) < 4 && bodyHit(u, from, to, .08));
@@ -3295,16 +3306,22 @@ function melee(B, dt){
       if (wyrm) { burst({ x:to.x, y:to.y, z:to.z }, 0x3f7a3a, 6); if (nearby_(wyrm, 30)) fx('block', to); loose.remove(s.m); B.shots.splice(i, 1); continue; }      // чешую стрела не берёт
       if (me && p.mounted && to.y - p.y < 1.45 && !G.horse.dead) { hurtHorse(Math.round(s.dmg*.8)); }
       else if (me) hurtPlayer({ damage:s.dmg, side:'top', x:s.a.x, z:s.a.z });
-      else if (u && s.dmg === 7 && coversFrom(u, to.x - from.x, to.z - from.z)) { u.parry = .35; if (nearby_(u, 30)) fx('block', u); }      // прикрылся от стрелы
+      else if (u && s.dmg === 7 && !s.fire && coversFrom(u, to.x - from.x, to.z - from.z)) { u.parry = .35; if (nearby_(u, 30)) fx('block', u); }      // прикрылся от стрелы
       else if (u && s.dmg === 7 && absorbs(u)) { /* ранен, но стоит */ }
       else if (u) { if (Math.random() < s.chance) slay(s.side, u); if (u.alive) u.parry = .35; burst({ x:u.x, y:u.y + 1.2, z:u.z }, 0xa01818, 4); }
       if (me || u) { if (s.stone) burst({ x:to.x, y:to.y, z:to.z }, 0x9b958a, 12); loose.remove(s.m); B.shots.splice(i, 1); continue; }
     }
     if (k < 1) { s.m.lookAt(2*s.m.position.x - prev.x, 2*s.m.position.y - prev.y, 2*s.m.position.z - prev.z); continue; }
     const t = s.target;
+    if (s.rain) {                                            // навес: падает на площадь, щиты и броня спасают многих
+      burst({ x:s.b.x, y:s.b.y - terrain(s.b.x, s.b.z) + .1, z:s.b.z }, 0x8a7a5a, 4);
+      for (const o of living(s.side)) if (!o.hero && !o.bot && o.rank !== 'drag' && Math.hypot(o.x - s.b.x, o.z - s.b.z) < 1.8 && Math.abs(o.y - (s.b.y - terrain(s.b.x, s.b.z))) < 1.6 && !coversFrom(o, 0, 0) && !absorbs(o) && Math.random() < .22) slay(s.side, o);
+      loose.remove(s.m); B.shots.splice(i, 1); continue;
+    }
+    if (s.fire && !t.hero) burst({ x:s.b.x, y:s.b.y - terrain(s.b.x, s.b.z) + .3, z:s.b.z }, 0xff8a30, 10);
     if (t.hero) { if (Math.hypot(p.x - s.b.x, p.z - s.b.z) < .9 && Math.random() < s.chance*3) hurtPlayer({ damage:s.dmg, side:'top', x:s.a.x, z:s.a.z }); }
     else if (s.stone && (s.dmg === 26 || s.lob)) blast(B, s.side, s.b.x, s.b.z, s.b.y - terrain(s.b.x, s.b.z) - 1.1, 2.6);
-    else if (t.alive && !t.hero && Math.hypot(t.x - s.b.x, t.z - s.b.z) < 1.6 && !(s.dmg === 7 && (coversFrom(t, s.b.x - s.a.x, s.b.z - s.a.z) || absorbs(t))) && Math.random() < s.chance) {
+    else if (t.alive && !t.hero && Math.hypot(t.x - s.b.x, t.z - s.b.z) < 1.6 && !(s.dmg === 7 && ((!s.fire && coversFrom(t, s.b.x - s.a.x, s.b.z - s.a.z)) || absorbs(t))) && Math.random() < s.chance) {
       slay(s.side, t);
       if (t.alive) { t.parry = .35; burst({ x:t.x, y:t.y + 1.2, z:t.z }, 0xa01818, 5); }      // ранен: виден удар, но ещё стоит
     }

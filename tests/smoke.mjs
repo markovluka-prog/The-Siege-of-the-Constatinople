@@ -32,6 +32,14 @@ for (const [side, spawn] of SCENES) {
   check(`${side}/${spawn}: наверху никто не в воздухе`, r.air === 0, `${r.air} из ${r.up}`);
 }
 
+const shots = await page.evaluate(() => {
+  const g = window.game; Object.assign(g.OPT, { side: 'siege', spawn: 'yard' }); g.startMode('waves');
+  let rain = 0, fire = 0;
+  for (let t = 0; t < 2400; t++) { g.update(1/30); for (const s of g.state.battle.shots) { if (s.rain && !s.seen) { s.seen = 1; rain++; } if (s.fire && !s.seen2) { s.seen2 = 1; fire++; } } }
+  return { rain, fire };
+});
+check('лучники бьют навесом и зажигательными', shots.rain > 0 || shots.fire > 0, JSON.stringify(shots));
+
 const promo = await page.evaluate(() => {
   const g = window.game; Object.assign(g.OPT, { side: 'defense', spawn: 'yard' }); g.startMode('waves');
   const out = [];
