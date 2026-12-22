@@ -2965,6 +2965,11 @@ function promotion(B){
   }
   say(`Повышение! Вы — ${LOOK[rank].title.toLowerCase()}`, '#e0c14a'); G.msgTime = 4;
   summonRetinue(B);
+  if (!G.reward && !G.dead) {                                // за новое звание — выбор награды
+    const open = ['squad', 'cry'].filter(id => (G.perks[id] || 0) < PERKS[id].max);
+    G.reward = [...open, ...rollPerks()].slice(0, 3); G.rewardTitle = `Повышение: ${LOOK[rank].title.toLowerCase()}! Выберите награду`;
+    screen = 'reward'; if (locked()) document.exitPointerLock(); else { overlay.style.display = 'flex'; render(); }
+  }
   if (rank === 'gen' && (p.fly || B.calling)) {             // полководцу в седле дракона не место
     if (B.calling) { B.calling = false; army.units.get('drag').hero = false; }
     if (p.fly) p.landing = true;
@@ -2973,8 +2978,9 @@ function promotion(B){
 }
 // новое звание — новая свита: ближайшие свободные бойцы со всего поля придаются вам и бегут к вам
 const freeFor = (u, p) => !u.hero && !u.aboard && !u.deck && !u.guard && !u.escort && u.rank !== 'drag' && !u.march && !u.sea && Math.abs(u.y - p.y) < 1.5;
+const retinueSize = B => (RETINUE[CAREER[Math.min(B.level, CAREER.length - 1)]] || 0) + 4*(G.perks.squad || 0);
 function summonRetinue(B){
-  const p = G.player, size = RETINUE[CAREER[Math.min(B.level, CAREER.length - 1)]] || 0, all = living(B.own);
+  const p = G.player, size = retinueSize(B), all = living(B.own);
   for (const u of all) u.assigned = false;
   if (!size || p.fly) return;
   const picked = all.filter(u => freeFor(u, p)).sort((a,b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, size);
@@ -2982,9 +2988,13 @@ function summonRetinue(B){
   if (picked.length) { say(`К вам придано воинов: ${picked.length} — они бегут к вам`, '#e0c14a'); cry(picked[0], 'help'); fx('horn'); }
 }
 // ближние свои идут за командиром
-function retinue(B){
-  const p = G.player, size = RETINUE[CAREER[Math.min(B.level, CAREER.length - 1)]] || 0;
+function retinue(B, dt){
+  const p = G.player, size = retinueSize(B);
   const all = living(B.own).filter(u => !u.hero);
+  if (G.perks.cry && size && (B.cryT = (B.cryT ?? 8) - dt) <= 0) {                 // боевой клич: ближние бойцы бегут и бьются яростнее
+    B.cryT = 15; cry(B.hero, 'attack'); fx('horn');
+    for (const u of all) if (Math.hypot(u.x - p.x, u.z - p.z) < 25) u.brave = Math.max(u.brave || 0, 7);
+  }
   for (const u of all) u.follow = null;
   if (!size || p.fly) return;
   all.filter(u => !u.escort && !u.aboard && !u.deck && !u.guard && u.rank !== 'drag' && !u.march && Math.abs(u.y - p.y) < 1.5 && (u.assigned || Math.hypot(u.x - p.x, u.z - p.z) < 35))
@@ -3536,7 +3546,7 @@ function updateArmy(dt){
       side.army.update(dt);
     }
     for (const e of G.enemies) if (e.unit && e.dead <= 0) Object.assign(e.unit, { x:e.x, z:e.z, facing:e.yaw });
-    courage(B, dt); cityFight(B, dt); melee(B, dt); crowd(B); ramClears(B); retinue(B);
+    courage(B, dt); cityFight(B, dt); melee(B, dt); crowd(B); ramClears(B); retinue(B, dt);
     if ((B.promote -= dt) <= 0) { B.promote = .3; promote(B); }
     if ((B.refill -= dt) <= 0) { B.refill = 45; p.ammo = newPlayer().ammo; say('Стрелы пополнены', '#8dffea'); }
   }
@@ -5131,14 +5141,16 @@ const PERKS = {
   fire:    { name:'Горящие снаряды',  about:'стрелы, болты и ножи поджигают', max:1 },
   boot:    { name:'Тяжёлый сапог',    about:'пинок бьёт втрое сильнее', max:2 },
   vampire: { name:'Жажда боя',        about:'+8 здоровья за каждого врага' },
+  squad:   { name:'Больше людей',     about:'ваша свита больше на 4 бойца', max:3, promo:true },
+  cry:     { name:'Боевой клич',      about:'каждые 15 с ближние бойцы бросаются в бой яростнее и бегут быстрее', max:1, promo:true },
 };
 function rollPerks(){
-  return Object.keys(PERKS).filter(id => (G.perks[id] || 0) < (PERKS[id].max || 99))
+  return Object.keys(PERKS).filter(id => !PERKS[id].promo && (G.perks[id] || 0) < (PERKS[id].max || 99))
     .sort(() => Math.random() - .5).slice(0, 3);
 }
 function takePerk(id){
   if (!G.reward?.includes(id)) return;
-  G.perks[id] = (G.perks[id] || 0) + 1; G.reward = null; G.nextWave = 1.5;
+  G.perks[id] = (G.perks[id] || 0) + 1; G.reward = null; G.rewardTitle = null; G.nextWave = 1.5;
   if (id === 'hp') G.player.hp = maxHp();
   if (id === 'quiver') for (const [type,w] of Object.entries(CFG.ranged)) G.player.ammo[type] = w.max;
   say(PERKS[id].name, '#8dff8d');
@@ -7189,7 +7201,7 @@ function render(){
     return toSettings();
   }
   if (screen === 'reward' && G.reward) {
-    title.textContent = `Волна ${G.wave} отбита! Выберите награду`;
+    title.textContent = G.rewardTitle || `Волна ${G.wave} отбита! Выберите награду`;
     for (const id of G.reward)
       button(body, 'perk_' + id, PERKS[id].name, () => { takePerk(id); screen = 'pause'; render(); resume(); }, '', PERKS[id].about);
     button(foot, 'newfight', 'Новый бой', newFight, 'link');

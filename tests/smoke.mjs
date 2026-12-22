@@ -46,6 +46,15 @@ const promo = await page.evaluate(() => {
   for (let i = 0; i < 4; i++) { g.credit(10); for (let t = 0; t < 300; t++) g.update(1/30); out.push([g.state.battle.level, [...g.state.battle.own.army.units.values()].filter(u => u.assigned).length]); }
   return out;
 });
+const reward = await page.evaluate(() => {
+  const g = window.game; Object.assign(g.OPT, { side: 'defense', spawn: 'yard' }); g.startMode('waves');
+  g.credit(10); const offered = [...(g.state.reward || [])];
+  const before = [...g.state.battle.own.army.units.values()].filter(u => u.assigned).length;
+  g.takePerk('squad'); for (let t = 0; t < 30; t++) g.update(1/30); g.credit(10);
+  return { offered, perks: g.state.perks.squad, before, after: [...g.state.battle.own.army.units.values()].filter(u => u.assigned).length };
+});
+check('повышение: предлагают награду, «Больше людей» увеличивает свиту', reward.offered.includes('squad') && reward.perks === 1 && reward.after > reward.before, JSON.stringify(reward));
+
 check('повышения: уровни 1..4, свита придаётся', promo.every(([l, n], i) => l === i + 1 && n > 0), JSON.stringify(promo));
 
 const arrows = await page.evaluate(() => {
