@@ -78,6 +78,20 @@ const arrows = await page.evaluate(() => {
 });
 check('стрелы: полководец и сотник держат больше, чем рядовой', arrows.gen > arrows.cap0 && arrows.cap0 > arrows.sw0_0_0 || arrows.gen >= 8 && arrows.cap0 >= 4, JSON.stringify(arrows));
 
+const formation = await page.evaluate(() => {
+  const g = window.game; Object.assign(g.OPT, { side: 'defense', spawn: 'yard' }); g.startMode('waves');
+  const B = g.state.battle, all = [...B.own.army.units.values()];
+  const king = all.find(u => u.role === 'king'), men = all.filter(u => u.ward === king && u.alive);
+  const foe = [...B.foe.army.units.values()].find(u => u.alive && u.rank === 'pvt' && u.weapon === 'sword');
+  Object.assign(foe, { x: king.x + 14, z: king.z, y: king.y, down: 9999, route: null, march: null });
+  for (let t = 0; t < 240; t++) { foe.x = king.x + 14; foe.z = king.z; g.update(1/30); }
+  const along = u => u.x - king.x;                       // угроза — по оси +x
+  const avg = list => list.length ? list.reduce((s, u) => s + along(u), 0)/list.length : 0;
+  const front = men.filter(u => u.weapon !== 'bow'), bows = men.filter(u => u.weapon === 'bow');
+  return { front: +avg(front).toFixed(1), bows: +avg(bows).toFixed(1), n: men.length };
+});
+check('строй: бойцы с копьём и мечом перед королём, лучники позади', formation.front > 1.2 && formation.bows < -.8, JSON.stringify(formation));
+
 const train = await page.evaluate(() => {
   const g = window.game; g.trainCommander(); const B = g.state.battle, p = g.state.player;
   for (let t = 0; t < 300; t++) g.update(1/30);

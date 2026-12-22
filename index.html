@@ -2806,7 +2806,7 @@ function deploy(army, attacker, G_){
     E.ring.forEach(([s_, a_, weapon], k) => {
       const e = army.add(new Unit({ rank:'pvt', weapon, id:`esc_${boss.id}_${k}` }), kin);
       put(e, { x:boss.x - s_*G_.nz + (attacker ? a_ : 0)*G_.nx, z:boss.z + s_*G_.nx + (attacker ? a_ : 0)*G_.nz, y:boss.y });
-      Object.assign(e, { escort:true, ward:boss, tier:E.tier, xp:E.xp, facing:boss.facing });
+      Object.assign(e, { escort:true, ward:boss, tier:E.tier, xp:E.xp, facing:boss.facing, slot:[s_, weapon === 'pike' ? 2.8 : weapon === 'bow' ? -2.4 : 1.4] });
       if (attacker) Object.assign(e, { route:boss.route, at:0, stop:boss.stop });
       else { e.post = { x:e.x, z:e.z, y:e.y }; e.rally = e.post; }
     });
@@ -2898,7 +2898,7 @@ function cityGuard(B, def){
     const fx_ = Math.sin(facing), fz_ = Math.cos(facing), P = PROTECT[role];
     const ward = add(cx, cz, 'sword', facing, role);
     Object.assign(ward, { tier:P.tier, xp:P.xp });
-    for (const [side, ahead, weapon] of P.ring) Object.assign(add(cx + fz_*side + fx_*ahead, cz - fx_*side + fz_*ahead, weapon, facing, 'guard'), { tier:P.tier, xp:P.xp, ward });
+    for (const [side, ahead, weapon] of P.ring) Object.assign(add(cx + fz_*side + fx_*ahead, cz - fx_*side + fz_*ahead, weapon, facing, 'guard'), { tier:P.tier, xp:P.xp, ward, slot:[side*(weapon === 'bow' ? 1.3 : 1), weapon === 'bow' ? -Math.abs(ahead) - 1.2 : weapon === 'pike' ? Math.abs(ahead) + 1.2 : Math.max(.8, ahead)] });
   };
   court(SMALL.x + SMALL.turn*4.5, SMALL.z + SMALL.turn*8.2, 0, 'king');
   court(bx - 7, bz, west, 'bishop');
@@ -2910,6 +2910,29 @@ function cityGuard(B, def){
   }
 }
 // патруль обходит свой квартал; когда поле проиграно, стягивается к Софии и дворцу
+// строй охраны: свита разворачивается к угрозе — копья и мечи между охраняемым и врагом, лучники прикрывают сзади
+function formation(B, dt){
+  if ((B.formT = (B.formT ?? 0) - dt) > 0) return;
+  B.formT = .6;
+  for (const [A, E] of [[B.own, B.foe], [B.foe, B.own]]) {
+    const foes = living(E).filter(o => o.rank !== 'drag' && !o.aboard);
+    const wards = new Map();
+    for (const u of living(A)) if (u.slot && u.ward?.alive && !u.bot && !u.route && !u.march && !u.help && !u.wet) (wards.get(u.ward) ?? wards.set(u.ward, []).get(u.ward)).push(u);
+    for (const [w, men] of wards) {
+      const reach = PROTECT[w.role]?.sees ?? 24;
+      let near = null, best = reach;
+      for (const o of foes) { const d = Math.hypot(o.x - w.x, o.z - w.z); if (d < best && Math.abs(o.y - w.y) < 3) { best = d; near = o; } }
+      const a = near ? Math.atan2(near.x - w.x, near.z - w.z) : w.facing;
+      if (w.form !== undefined && Math.abs(Math.atan2(Math.sin(a - w.form), Math.cos(a - w.form))) < .3 && !(near && !w.formHot)) { w.formHot = !!near; continue; }
+      w.form = a; w.formHot = !!near;
+      const fx_ = Math.sin(a), fz_ = Math.cos(a);
+      for (const u of men) {
+        const [side, ahead] = u.slot, at = { x:w.x + fx_*ahead + fz_*side, z:w.z + fz_*ahead - fx_*side, y:w.y };
+        if (u.y < .5 && !solidAt(at.x, at.y, at.z) && !isWater(at.x, at.z) || u.y > 1 && floorAt(at.x, at.z, at.y)) { u.post = u.rally = at; if (near) u.facing = a; }
+      }
+    }
+  }
+}
 function escortDuty(B){
   for (const A of [B.own, B.foe]) for (const u of living(A)) {
     if (!u.escort || u.bot) continue;
@@ -2919,7 +2942,7 @@ function escortDuty(B){
   }
 }
 function guardDuty(B, dt){
-  escortDuty(B);
+  escortDuty(B); formation(B, dt);
   const def = B.own.attacker ? B.foe : B.own;
   let k = 0;
   for (const u of living(def)) {
