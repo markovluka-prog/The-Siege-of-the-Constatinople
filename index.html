@@ -2987,6 +2987,31 @@ function summonRetinue(B){
   for (const u of picked) { u.assigned = true; u.brave = 12; u.help = null; u.fleeing = false; }
   if (picked.length) { say(`К вам придано воинов: ${picked.length} — они бегут к вам`, '#e0c14a'); cry(picked[0], 'help'); fx('horn'); }
 }
+// цели боя: кроме общей победы — промежуточные, за каждую очки и сообщение
+const alivePct = A => A.army.alive().filter(u => !u.guard && !u.sea).length/Math.max(1, A.size);
+const OBJECTIVES = {
+  siege: [
+    { id:'gate',  text:'выломать ворота',                  pts:400, done:B => gates.some(g => g.broken) },
+    { id:'half',  text:'сломить половину защитников',      pts:300, done:B => alivePct(B.foe) < .5 },
+    { id:'king',  text:'убить короля',                     pts:600, done:B => [...B.foe.army.units.values()].some(u => u.role === 'king' && !u.alive) },
+    { id:'bishop',text:'убить епископа',                   pts:400, done:B => [...B.foe.army.units.values()].some(u => u.role === 'bishop' && !u.alive) },
+  ],
+  defense: [
+    { id:'half',  text:'отбить натиск: враг теряет половину', pts:300, done:B => alivePct(B.foe) < .5 },
+    { id:'gate',  text:'удержать ворота 4 минуты',          pts:400, done:B => B.clock > 240 && !gates.some(g => g.broken) },
+    { id:'gen',   text:'убить вражеского полководца',       pts:800, done:B => !B.foe.army.units.get('gen')?.alive },
+    { id:'court', text:'король и епископ целы 5 минут',     pts:500, done:B => B.clock > 300 && [...B.own.army.units.values()].filter(u => u.role === 'king' || u.role === 'bishop').every(u => u.alive) },
+  ],
+};
+function objectives(B, dt){
+  B.clock = (B.clock || 0) + dt;
+  B.goalList ??= OBJECTIVES[B.own.attacker ? 'siege' : 'defense'].map(o => ({ ...o, got:false }));
+  if ((B.goalT = (B.goalT ?? 0) - dt) > 0) return;
+  B.goalT = .5;
+  for (const o of B.goalList) if (!o.got && o.done(B)) {
+    o.got = true; addScore(o.pts); say(`Цель выполнена: ${o.text} · +${o.pts}`, '#8dff8d'); G.msgTime = 4; fx('win');
+  }
+}
 // ближние свои идут за командиром
 function retinue(B, dt){
   const p = G.player, size = retinueSize(B);
@@ -3546,7 +3571,7 @@ function updateArmy(dt){
       side.army.update(dt);
     }
     for (const e of G.enemies) if (e.unit && e.dead <= 0) Object.assign(e.unit, { x:e.x, z:e.z, facing:e.yaw });
-    courage(B, dt); cityFight(B, dt); melee(B, dt); crowd(B); ramClears(B); retinue(B, dt);
+    courage(B, dt); cityFight(B, dt); melee(B, dt); crowd(B); ramClears(B); retinue(B, dt); objectives(B, dt);
     if ((B.promote -= dt) <= 0) { B.promote = .3; promote(B); }
     if ((B.refill -= dt) <= 0) { B.refill = 45; p.ammo = newPlayer().ammo; say('Стрелы пополнены', '#8dffea'); }
   }
@@ -6965,6 +6990,7 @@ function helpText(){
   if (G.mode === 'boss') status = G.won ? 'Дуэль выиграна' : `${CFG.traits.duelist.master.name}: <b>${alive[0]?.hp ?? 0}</b>/${alive[0]?.K.hp ?? 0}`;
   if (G.mode === 'train') status = `Манекен ${G.sparring ? 'нападает' : 'стоит'}`;
   if (G.mode === 'ctf') status = ctfStatus();
+  if (G.battle?.goalList) status += '<br>' + G.battle.goalList.map(o => `<span style="opacity:${o.got ? .55 : .9}">${o.got ? '✔' : '☐'} ${o.text}</span>`).join('<br>');
   if (G.mode === 'waves' || G.mode === 'boss') status += `<br>Очки: <b>${G.score}</b> · рекорд ${OPT.best[G.mode] || 0}`;
   if (!p.mounted && Math.hypot(G.horse.x - p.x, G.horse.z - p.z) <= CFG.horse.mount) status += '<br>E — сесть на коня';
   if (G.battle && !p.fly && canRide(G.battle) && G.battle.own.army.units.get('drag').alive) status += '<br>E — позвать дракона';
@@ -7160,6 +7186,7 @@ function trainCommander(){
   const place = (u, ahead, side) => { Object.assign(u, { x:p.x + fx_*ahead - fz_*side, z:p.z + fz_*ahead + fx_*side, y:p.y, route:null, attacker:false, march:null }); unstick(u, u.y); u.post = u.rally = { x:u.x, z:u.z, y:u.y }; u.facing = Math.atan2(p.x - u.x, p.z - u.z); };
   place(foe.units.get('gen'), 16, 0); place(foe.units.get('cap0'), 13, -7); place(foe.units.get('cap1'), 13, 7);
   for (const u of foe.units.values()) if (u.escort && u.alive) { const w = u.ward; place(u, 0, 0); u.x = w.x + (Math.random() - .5)*4; u.z = w.z + (Math.random() - .5)*4; u.post = u.rally = { x:u.x, z:u.z, y:u.y }; u.facing = w.facing; }
+  B.goalList = [];
   say('Тренировка: перед вами вражеский полководец, два сотника и их охрана. Стрелы бьют по ним слабее', '#e0c14a'); G.msgTime = 5;
   resume();
 }

@@ -46,6 +46,15 @@ const promo = await page.evaluate(() => {
   for (let i = 0; i < 4; i++) { g.credit(10); for (let t = 0; t < 300; t++) g.update(1/30); out.push([g.state.battle.level, [...g.state.battle.own.army.units.values()].filter(u => u.assigned).length]); }
   return out;
 });
+const goals = await page.evaluate(() => {
+  const g = window.game; Object.assign(g.OPT, { side: 'siege', spawn: 'yard' }); g.startMode('waves');
+  for (let t = 0; t < 60; t++) g.update(1/30);
+  const B = g.state.battle, start = B.goalList.filter(o => o.got).length, n = B.goalList.length;
+  g.gates.forEach(x => x.broken = true); for (let t = 0; t < 60; t++) g.update(1/30);
+  return { n, start, after: B.goalList.filter(o => o.got).length };
+});
+check('цели боя: в начале не выполнены, выломанные ворота засчитываются', goals.n === 4 && goals.start === 0 && goals.after >= 1, JSON.stringify(goals));
+
 const reward = await page.evaluate(() => {
   const g = window.game; Object.assign(g.OPT, { side: 'defense', spawn: 'yard' }); g.startMode('waves');
   g.credit(10); const offered = [...(g.state.reward || [])];
