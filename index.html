@@ -2238,11 +2238,18 @@ class GameArmy extends Army {
     if (lead.parent && !lead.parent.alive) this._reparent(lead, null);
   }
 }
+// есть ли под ногами на высоте y настил (стена, помост, башня); pad — допуск у края, чтобы не застревать на стыках
+const floorAt = (x, z, y, pad=.6) => around(x, z).some(([ox,oz,w,d,h,climb,,a]) => climb && climb !== 3 && Math.abs(h - y) < .5 && (([u,v]) => Math.abs(u) <= w/2 + pad && Math.abs(v) <= d/2 + pad)(localTo(ox, oz, a, x, z)));
 function march(army, u, to, dt, most){
   const dx = to.x - u.x, dz = to.z - u.z, d = Math.hypot(dx, dz);
   if (d < .15 || most <= 0) return;
-  const k = Math.min(most, army.maxSpeed(u)*.65*(u.brave > 0 ? 1.6 : 1)*(u.wet ? CFG.swim.speed : 1)*dt)/d;
-  u.x += dx*k; u.z += dz*k; u.speed = k*d/dt; u.facing = Math.atan2(dx, dz);
+  const step = Math.min(most, army.maxSpeed(u)*.65*(u.brave > 0 ? 1.6 : 1)*(u.wet ? CFG.swim.speed : 1)*dt);
+  let mx = dx/d*step, mz = dz/d*step;
+  u.facing = Math.atan2(dx, dz);
+  if (u.y > 1 && !u.aboard && !u.deck && floorAt(u.x, u.z, u.y) && !floorAt(u.x + mx, u.z + mz, u.y)) {      // наверху по воздуху не ходят: до края дошёл — идёт вдоль него или стоит
+    if (floorAt(u.x + mx, u.z, u.y)) mz = 0; else if (floorAt(u.x, u.z + mz, u.y)) mx = 0; else { u.speed = 0; return; }
+  }
+  u.x += mx; u.z += mz; u.speed = Math.hypot(mx, mz)/dt;
 }
 // штурм: по точкам пути вперёд (или назад, если бегут); на лестнице — по одному и медленно
 function storm(army, u, dt, back){
@@ -2291,7 +2298,11 @@ function hunt(army, u, dt){
   const a = (u.ring ??= Math.random()*Math.PI*2), to = { x:p.x + Math.cos(a)*1.4, z:p.z + Math.sin(a)*1.4 };
   if (d > 1.7) {                                             // бегом, чтобы перехватить
     const q = d > 4 ? to : p, dx = q.x - u.x, dz = q.z - u.z, l = Math.hypot(dx, dz) || 1, step = Math.min(l, d - 1.5, 4.4*dt);
-    u.x += dx/l*step; u.z += dz/l*step; u.speed = 4.4;
+    let mx = dx/l*step, mz = dz/l*step;
+    if (u.y > 1 && !u.aboard && !u.deck && floorAt(u.x, u.z, u.y) && !floorAt(u.x + mx, u.z + mz, u.y)) {      // по воздуху к вам не ходят
+      if (floorAt(u.x + mx, u.z, u.y)) mz = 0; else if (floorAt(u.x, u.z + mz, u.y)) mx = 0; else mx = mz = 0;
+    }
+    u.x += mx; u.z += mz; u.speed = mx || mz ? 4.4 : 0;
   }
   u.facing = Math.atan2(p.x - u.x, p.z - u.z);
   return true;
