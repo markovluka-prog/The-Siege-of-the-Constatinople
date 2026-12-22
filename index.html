@@ -7136,6 +7136,21 @@ function advance(by){
   do stage += by; while (STAGES[stage]?.skip?.());
   render();
 }
+// тренировка: двор города, перед вами полководец, два сотника и их свита — остальные воины убраны
+function trainCommander(){
+  Object.assign(OPT, { side:'defense', spawn:'yard', map:'city1453' });
+  if (choice) Object.assign(choice, { side:'defense', spawn:'yard', map:'city1453' });
+  startMode('waves');
+  const B = G.battle, p = G.player, foe = B.foe.army;
+  const keep = new Set(['gen', 'cap0', 'cap1']);
+  for (const u of foe.units.values()) if (!keep.has(u.id) && !(u.escort && keep.has(u.ward?.id))) { u.alive = false; u.silent = true; u.fallen = 99; }
+  const yaw = p.yaw + Math.PI, fx_ = -Math.sin(p.yaw), fz_ = -Math.cos(p.yaw);        // перед игроком
+  const place = (u, ahead, side) => { Object.assign(u, { x:p.x + fx_*ahead - fz_*side, z:p.z + fz_*ahead + fx_*side, y:p.y, route:null, attacker:false, march:null }); unstick(u, u.y); u.post = u.rally = { x:u.x, z:u.z, y:u.y }; u.facing = Math.atan2(p.x - u.x, p.z - u.z); };
+  place(foe.units.get('gen'), 16, 0); place(foe.units.get('cap0'), 13, -7); place(foe.units.get('cap1'), 13, 7);
+  for (const u of foe.units.values()) if (u.escort && u.alive) { const w = u.ward; place(u, 0, 0); u.x = w.x + (Math.random() - .5)*4; u.z = w.z + (Math.random() - .5)*4; u.post = u.rally = { x:u.x, z:u.z, y:u.y }; u.facing = w.facing; }
+  say('Тренировка: перед вами вражеский полководец, два сотника и их охрана. Стрелы бьют по ним слабее', '#e0c14a'); G.msgTime = 5;
+  resume();
+}
 function fight(){
   if (choice.map !== OPT.map) buildMap(choice.map);
   Object.assign(OPT, { side:choice.side, spawn:choice.spawn, map:choice.map, sword:choice.sword, ranged:choice.ranged, shield:choice.shield }); saveOptions();
@@ -7210,6 +7225,7 @@ function render(){
   }
   if (stage > 0) button(foot, 'back', '← Назад', () => advance(-1), 'link');
   else button(foot, 'quick', 'Сразу в бой, как в прошлый раз', fight, 'link');
+  if (stage === 0) button(foot, 'train', 'Тренировка: вражеский полководец с охраной', trainCommander, 'link');
   toSettings();
 }
 newFight();
@@ -7252,7 +7268,7 @@ renderer.setAnimationLoop(now => {
 });
 
 if (MAPS[OPT.map].start) { startMode(G.mode); [...G.enemies].forEach(removeEnemy); }     // пока открыто меню, манекен не нужен
-window.game = { credit, summonRetinue, bodyOf, bodyGap, bodyHit, bodies, strikeArmy, volley, blocked, boulders, blast, cityGuard, aimPoint, parries, ramStrike, damageGate, solidAt, unstickFolk, manFire, folk, foeFolk, shown, folkPlace, playerStrike, startWave, places, terrain, isWater, seen, decks, voxels, ships, gates, camps, get ram(){ return ram; }, engines, newFight, die, takeCommand, strikeArmy, ride, respawnPlayer, carrying, hitBot, killEnemy, disarmEnemy, disarmPlayer, hurtPlayer, takePerk, offerReward, PERKS, addScore, maxHp, daze, kickStrike, playerStrike, damageEnemy, groundAt, attack, loadoutSpeed, buildMap, MAPS, obstacles, kick, guardShown, jump, react, bark, pickTrait, toggleShield, OPT, SOUND, step, fx, startAudio, particles, CFG, get state(){ return G; }, reset, update, draw, wedge, startMode, startWave, spawn, removeEnemy, threats,
+window.game = { trainCommander, credit, summonRetinue, bodyOf, bodyGap, bodyHit, bodies, strikeArmy, volley, blocked, boulders, blast, cityGuard, aimPoint, parries, ramStrike, damageGate, solidAt, unstickFolk, manFire, folk, foeFolk, shown, folkPlace, playerStrike, startWave, places, terrain, isWater, seen, decks, voxels, ships, gates, camps, get ram(){ return ram; }, engines, newFight, die, takeCommand, strikeArmy, ride, respawnPlayer, carrying, hitBot, killEnemy, disarmEnemy, disarmPlayer, hurtPlayer, takePerk, offerReward, PERKS, addScore, maxHp, daze, kickStrike, playerStrike, damageEnemy, groundAt, attack, loadoutSpeed, buildMap, MAPS, obstacles, kick, guardShown, jump, react, bark, pickTrait, toggleShield, OPT, SOUND, step, fx, startAudio, particles, CFG, get state(){ return G; }, reset, update, draw, wedge, startMode, startWave, spawn, removeEnemy, threats,
   mouseMove, dirDown, dirUp, setSword, setRanged, swapMode, fireDown, fireUp };
 </script>
 </body>

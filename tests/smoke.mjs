@@ -60,6 +60,14 @@ const arrows = await page.evaluate(() => {
 });
 check('стрелы: полководец и сотник держат больше, чем рядовой', arrows.gen > arrows.cap0 && arrows.cap0 > arrows.sw0_0_0 || arrows.gen >= 8 && arrows.cap0 >= 4, JSON.stringify(arrows));
 
+const train = await page.evaluate(() => {
+  const g = window.game; g.trainCommander(); const B = g.state.battle, p = g.state.player;
+  for (let t = 0; t < 300; t++) g.update(1/30);
+  const foe = [...B.foe.army.units.values()].filter(u => u.alive), gen = B.foe.army.units.get('gen');
+  return { alive: foe.length, gen: gen.alive, dist: Math.round(Math.hypot(gen.x - p.x, gen.z - p.z)) };
+});
+check('тренировка: только командир, сотники и свита рядом', train.alive >= 8 && train.alive <= 14 && train.gen && train.dist < 40, JSON.stringify(train));
+
 check('ошибок в консоли страницы нет', errors.length === 0, errors.slice(0, 3).join(' | '));
 await browser.close(); srv.close();
 console.log(failed ? `\nпровалено: ${failed}` : '\nвсё в порядке');
