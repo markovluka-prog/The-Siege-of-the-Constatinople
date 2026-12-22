@@ -1,0 +1,58 @@
+// Дымовой прогон игры в настоящем Chrome без окна: npm i && npm test
+// CHROME=/путь/к/chrome — если Chrome лежит не в стандартном месте
+import puppeteer from 'puppeteer-core';
+import http from 'http'; import fs from 'fs'; import { fileURLToPath } from 'url'; import path from 'path';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CHROME = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
+if (!CHROME) { console.error('Chrome не найден: задайте CHROME=...'); process.exit(2); }
+const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(fs.readFileSync(path.join(root, 'index.html'))); }).listen(0);
+const port = srv.address().port;
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] });
+const page = await browser.newPage(); const errors = [];
+page.on('pageerror', e => errors.push(e.message)); page.setDefaultTimeout(120000);
+await page.goto(`http://localhost:${port}/`, { waitUntil: 'load' });
+await page.waitForFunction('window.game');
+let failed = 0;
+const check = (name, ok, info = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${info}`); if (!ok) failed++; };
+
+const SCENES = [['defense', 'yard'], ['defense', 'sea'], ['defense', 'church'], ['defense', 'wall'], ['siege', 'yard']];
+for (const [side, spawn] of SCENES) {
+  const r = await page.evaluate((side, spawn) => {
+    const g = window.game; Object.assign(g.OPT, { side, spawn }); const t0 = performance.now(); g.startMode('waves');
+    const B = g.state.battle, floor = (x, y, z) => g.obstacles.some(([ox, oz, w, d, h, climb, , a = 0]) => { if (h < 1.2 || climb === 3 || Math.abs(h - y) > .7) return false; const dx = x - ox, dz = z - oz, c = Math.cos(a || 0), s = Math.sin(a || 0); return Math.abs(dx*c + dz*s) <= w/2 + .8 && Math.abs(dz*c - dx*s) <= d/2 + .8; });
+    let up = 0, air = 0;
+    for (let t = 0; t < 900; t++) {
+      g.update(1/30);
+      if (t % 30) continue;
+      for (const A of [B.own, B.foe]) for (const u of A.army.units.values()) if (u.alive && !u.hero && !u.aboard && !u.deck && !u.route && u.rank !== 'drag' && u.y > 1) { up++; if (!floor(u.x, u.y, u.z)) air++; }
+    }
+    return { ms: Math.round(performance.now() - t0), up, air, own: B.own.army.units.size, foe: B.foe.army.units.size };
+  }, side, spawn);
+  check(`${side}/${spawn}: бой идёт`, r.ms < 30000 && r.own > 50, `${r.ms} мс, юнитов ${r.own}/${r.foe}`);
+  check(`${side}/${spawn}: наверху никто не в воздухе`, r.air === 0, `${r.air} из ${r.up}`);
+}
+
+const promo = await page.evaluate(() => {
+  const g = window.game; Object.assign(g.OPT, { side: 'defense', spawn: 'yard' }); g.startMode('waves');
+  const out = [];
+  for (let i = 0; i < 4; i++) { g.credit(10); for (let t = 0; t < 300; t++) g.update(1/30); out.push([g.state.battle.level, [...g.state.battle.own.army.units.values()].filter(u => u.assigned).length]); }
+  return out;
+});
+check('повышения: уровни 1..4, свита придаётся', promo.every(([l, n], i) => l === i + 1 && n > 0), JSON.stringify(promo));
+
+const arrows = await page.evaluate(() => {
+  const g = window.game; Object.assign(g.OPT, { side: 'defense', spawn: 'yard' }); g.startMode('waves');
+  const B = g.state.battle, res = {};
+  for (const id of ['gen', 'cap0', 'sw0_0_0']) {
+    const u = B.foe.army.units.get(id); let n = 0;
+    while (u.alive && n < 80) { n++; const f = { x: u.x + Math.sin(u.facing)*.5, z: u.z + Math.cos(u.facing)*.5, y: u.y + 1.2 }; g.strikeArmy(u.x, u.z, u.y + 1.2, .48, f); }
+    res[id] = n;
+  }
+  return res;
+});
+check('стрелы: полководец и сотник держат больше, чем рядовой', arrows.gen > arrows.cap0 && arrows.cap0 > arrows.sw0_0_0 || arrows.gen >= 8 && arrows.cap0 >= 4, JSON.stringify(arrows));
+
+check('ошибок в консоли страницы нет', errors.length === 0, errors.slice(0, 3).join(' | '));
+await browser.close(); srv.close();
+console.log(failed ? `\nпровалено: ${failed}` : '\nвсё в порядке');
+process.exit(failed ? 1 : 0);

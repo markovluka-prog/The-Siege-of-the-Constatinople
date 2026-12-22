@@ -1,0 +1,7 @@
+{
+  "name": "siege-of-constantinople",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/smoke.mjs" },
+  "devDependencies": { "puppeteer-core": "^24.0.0" }
+}

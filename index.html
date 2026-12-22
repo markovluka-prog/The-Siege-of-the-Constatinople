@@ -2240,16 +2240,19 @@ class GameArmy extends Army {
 }
 // есть ли под ногами на высоте y настил (стена, помост, башня); pad — допуск у края, чтобы не застревать на стыках
 const floorAt = (x, z, y, pad=.6) => around(x, z).some(([ox,oz,w,d,h,climb,,a]) => climb && climb !== 3 && Math.abs(h - y) < .5 && (([u,v]) => Math.abs(u) <= w/2 + pad && Math.abs(v) <= d/2 + pad)(localTo(ox, oz, a, x, z)));
+// единый шаг пешего воина: наверху не уходит с настила в воздух (идёт вдоль края или стоит); возвращает, сдвинулся ли
+function stride(u, mx, mz){
+  if (u.y > 1 && !u.aboard && !u.deck && floorAt(u.x, u.z, u.y) && !floorAt(u.x + mx, u.z + mz, u.y)) {
+    if (floorAt(u.x + mx, u.z, u.y)) mz = 0; else if (floorAt(u.x, u.z + mz, u.y)) mx = 0; else return false;
+  }
+  u.x += mx; u.z += mz; return true;
+}
 function march(army, u, to, dt, most){
   const dx = to.x - u.x, dz = to.z - u.z, d = Math.hypot(dx, dz);
   if (d < .15 || most <= 0) return;
   const step = Math.min(most, army.maxSpeed(u)*.65*(u.brave > 0 ? 1.6 : 1)*(u.wet ? CFG.swim.speed : 1)*dt);
-  let mx = dx/d*step, mz = dz/d*step;
   u.facing = Math.atan2(dx, dz);
-  if (u.y > 1 && !u.aboard && !u.deck && floorAt(u.x, u.z, u.y) && !floorAt(u.x + mx, u.z + mz, u.y)) {      // наверху по воздуху не ходят: до края дошёл — идёт вдоль него или стоит
-    if (floorAt(u.x + mx, u.z, u.y)) mz = 0; else if (floorAt(u.x, u.z + mz, u.y)) mx = 0; else { u.speed = 0; return; }
-  }
-  u.x += mx; u.z += mz; u.speed = Math.hypot(mx, mz)/dt;
+  u.speed = stride(u, dx/d*step, dz/d*step) ? step/dt : 0;
 }
 // штурм: по точкам пути вперёд (или назад, если бегут); на лестнице — по одному и медленно
 function storm(army, u, dt, back){
@@ -2298,11 +2301,7 @@ function hunt(army, u, dt){
   const a = (u.ring ??= Math.random()*Math.PI*2), to = { x:p.x + Math.cos(a)*1.4, z:p.z + Math.sin(a)*1.4 };
   if (d > 1.7) {                                             // бегом, чтобы перехватить
     const q = d > 4 ? to : p, dx = q.x - u.x, dz = q.z - u.z, l = Math.hypot(dx, dz) || 1, step = Math.min(l, d - 1.5, 4.4*dt);
-    let mx = dx/l*step, mz = dz/l*step;
-    if (u.y > 1 && !u.aboard && !u.deck && floorAt(u.x, u.z, u.y) && !floorAt(u.x + mx, u.z + mz, u.y)) {      // по воздуху к вам не ходят
-      if (floorAt(u.x + mx, u.z, u.y)) mz = 0; else if (floorAt(u.x, u.z + mz, u.y)) mx = 0; else mx = mz = 0;
-    }
-    u.x += mx; u.z += mz; u.speed = mx || mz ? 4.4 : 0;
+    u.speed = stride(u, dx/l*step, dz/l*step) ? 4.4 : 0;
   }
   u.facing = Math.atan2(p.x - u.x, p.z - u.z);
   return true;
@@ -3387,7 +3386,7 @@ function parade(army, u, dt){
     if (d >= 0 && d < low) { low = d; best = [(i + a + .5)*CELL - H, (k + b + .5)*CELL - H]; }
   }
   const [gx, gz] = best ?? [tx, tz], dx = gx - u.x, dz = gz - u.z, d = Math.hypot(dx, dz) || 1, v = Math.min(d, 4*dt);
-  u.x += dx/d*v; u.z += dz/d*v; u.speed = 4; u.facing = Math.atan2(dx, dz);
+  u.speed = stride(u, dx/d*v, dz/d*v) ? 4 : 0; u.facing = Math.atan2(dx, dz);
 }
 function capture(B, att, dt){
   if (!B.goals) {
@@ -7211,7 +7210,7 @@ renderer.setAnimationLoop(now => {
 });
 
 if (MAPS[OPT.map].start) { startMode(G.mode); [...G.enemies].forEach(removeEnemy); }     // пока открыто меню, манекен не нужен
-window.game = { bodyOf, bodyGap, bodyHit, bodies, strikeArmy, volley, blocked, boulders, blast, cityGuard, aimPoint, parries, ramStrike, damageGate, solidAt, unstickFolk, manFire, folk, foeFolk, shown, folkPlace, playerStrike, startWave, places, terrain, isWater, seen, decks, voxels, ships, gates, camps, get ram(){ return ram; }, engines, newFight, die, takeCommand, strikeArmy, ride, respawnPlayer, carrying, hitBot, killEnemy, disarmEnemy, disarmPlayer, hurtPlayer, takePerk, offerReward, PERKS, addScore, maxHp, daze, kickStrike, playerStrike, damageEnemy, groundAt, attack, loadoutSpeed, buildMap, MAPS, obstacles, kick, guardShown, jump, react, bark, pickTrait, toggleShield, OPT, SOUND, step, fx, startAudio, particles, CFG, get state(){ return G; }, reset, update, draw, wedge, startMode, startWave, spawn, removeEnemy, threats,
+window.game = { credit, summonRetinue, bodyOf, bodyGap, bodyHit, bodies, strikeArmy, volley, blocked, boulders, blast, cityGuard, aimPoint, parries, ramStrike, damageGate, solidAt, unstickFolk, manFire, folk, foeFolk, shown, folkPlace, playerStrike, startWave, places, terrain, isWater, seen, decks, voxels, ships, gates, camps, get ram(){ return ram; }, engines, newFight, die, takeCommand, strikeArmy, ride, respawnPlayer, carrying, hitBot, killEnemy, disarmEnemy, disarmPlayer, hurtPlayer, takePerk, offerReward, PERKS, addScore, maxHp, daze, kickStrike, playerStrike, damageEnemy, groundAt, attack, loadoutSpeed, buildMap, MAPS, obstacles, kick, guardShown, jump, react, bark, pickTrait, toggleShield, OPT, SOUND, step, fx, startAudio, particles, CFG, get state(){ return G; }, reset, update, draw, wedge, startMode, startWave, spawn, removeEnemy, threats,
   mouseMove, dirDown, dirUp, setSword, setRanged, swapMode, fireDown, fireUp };
 </script>
 </body>
